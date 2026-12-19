@@ -8,8 +8,8 @@ labelled = [
     {"question": "How does the network keep a call going as I drive between towers?", "gold": 2},
     {"question": "How is the customer unprocessed information is transfered in small cunks from Wireless to the web by traffic router", "gold": 3},
     {"question": "How is caller device transfered between towers when dialer is in transit", "gold": 2},
-    {"question": "who authenticates and authorize devices when they connect to the network", "gold": 0},
-    {"question": "who transfer session-setup requests to the Session Management Function ", "gold": 0},
+    {"question": "who manages sign-on and tracks where a device is located", "gold": 0},
+    {"question": "who collects and track billing log for each online stint", "gold": 4}, # this may fail
     
     
     # Add at least 4 more: your two paraphrased questions (gold 2 and 3),
@@ -45,7 +45,11 @@ def retrieve(question, k):
     top_indices = np.argsort(scores)[::-1][:k]
     # 4. argsort, highest first, keep the first k
     # k is just parameter of how many items to return 
-    return top_indices
+    matching_scores = scores[top_indices]
+    return {
+        "top_indices": top_indices,
+        "matching_scores": matching_scores
+    }
     
     
     
@@ -54,27 +58,33 @@ def evaluate(labelled, k):
     """Return the fraction of questions whose gold passage is in the top k."""
     # loop over labelled, call retrieve, count the hits, divide by the total
     hits = []
+    miss =[]
     for item in labelled :
        question = item["question"]
        gold = item["gold"]
-       indices =  retrieve(question,k)
-      
-
+       result =  retrieve(question,k)
+       indices = result["top_indices"]
+       scores = result["matching_scores"]
        if gold in indices:
            hits.append(question)
+       else :
+           miss.append((question, indices, scores))
 
     number_of_hits = len(hits)
     number_of_labelled_q = len(labelled)
+    
+
     answer = number_of_hits / number_of_labelled_q
     return {
         "answer": answer,
-        "number_of_hits": number_of_hits
+        "number_of_hits": number_of_hits,
+        "miss": miss
     }
 
-print(evaluate(labelled, 3))
-# attempt likely as many flaws and im sorry for the delay in my message, on a trip so ive not had time , i dont know how good eletricity here is but i will try my best , i think i have generator to work with  
- 
-#Add one sentence to your notes: why did the model succeed on your two questions even though they shared almost no words with the passages? - because we are rating based on meaning , the initial passage / question is encode and rated by itself against what? - that it as meaning with a specific topic , those rating are the [0.9, 0.1] that makes an arrow that we then compare against q or passage 
+print(evaluate(labelled, 1))
+print(evaluate(labelled, 2))
 
-
-# on the chat nothing , the person that commented as the same questions so i dont know
+for k in range(1, 6): # is this correct it said from 1 to 5
+   result =evaluate(labelled, k)
+   random_guessing =  k / 5 
+   print(k,result["answer"], random_guessing )

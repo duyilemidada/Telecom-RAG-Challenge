@@ -14,7 +14,7 @@ q_easy = "Which function allocates IP addresses?"                              #
 q_hard = "How does the network keep a call going as I drive between towers?"   # answer: index 2
 q_forge = "do you like printing"
 q_new = "what company are in charge of the process that allows customers access to acquiring tools "
-q_one = "caller device is transfered between towers by distribution system"
+q_one = "who collects and track biling log for each online stint"
 # Download (first run only) and load the model into memory.
 model = SentenceTransformer("all-MiniLM-L6-v2")
 

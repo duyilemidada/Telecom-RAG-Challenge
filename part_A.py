@@ -42,8 +42,9 @@ print(y) # so merges the list with [4] - list  , or y just becomes [4], [1, 2, 3
 
 def split_into_chunks(items: list, size= 4, overlap= 1):
    chunks = []
-   if overlap >= size:# so if the size of the chunk is less than  its suppose overlap 
+   if overlap >= size:# so if the size of the chunk is less than  its suppose overlap so if the chunk is less than 1 
        raise ValueError("overlap must be smaller than size")
+   # so jump buy step which is 3 , get the numbers that makes size 4 and dump into piece
    else:
       step = size - overlap
       for i in range(0, len(items), step): 
@@ -51,6 +52,10 @@ def split_into_chunks(items: list, size= 4, overlap= 1):
          
 
           chunks.append(piece)
-          if i + size >= len(items):
+          if i + size >= len(items): # if the item and 4 others is less than entire list 
               break
       return chunks 
+
+#Your mental model of "i believe i can fly" becoming ["i", "believe", "i", "can", "fly"] is exact! Here is how size=4, overlap=1 (step = 3) actually slices that list:
+#• Loop 1 (i = 0): Grabs items[0:4] -> ["i", "believe", "i", "can"] (4 words)
+#• Loop 2 (i = 3): Jumps forward by step = 3, so it starts at index 3 ("can") and grabs items[3:7] -> ["can", "fly"] (Notice "can" repeated—that's the 1-word overlap!)
