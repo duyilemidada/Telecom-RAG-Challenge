@@ -1,5 +1,7 @@
 from sentence_transformers import SentenceTransformer
 model = SentenceTransformer("all-MiniLM-L6-v2")
+import re
+from lesson_10 import  retrieve
 def split_by_headings(text: str):
     lines = text.splitlines() # is every item in the list is a line in the full text
 
@@ -158,10 +160,25 @@ def is_boilerplate(sec):
     return False
 
 #  block_length =  size_fn(block) # get number of words in block  or text for pack tests , we minus  breadcrumb length - budget 200 so for like 10 thats 190 tokens, we pass that 190 budget to split big block which split if block is greater than 190 tokens, it now uses token check on the block , if its more than 190 tokens we split , its never going to be over 256 because the budget is under and its from budget breadcrumb is coming from  
+def clean_line(line):
+   line_cleaned_dash = re.sub(r"-{3,}", "---", line) # here im replacing any dash thats 3 or more to exactly three
+   cleaned_line =  re.sub(r" {2,}", " ", line_cleaned_dash)
+   # here im replacing any space thats 2 or more to exactly 1
+   return cleaned_line
+def clean_text(text):
+      cleaned_list = []
+      line_list =  text.split("\n")
+      for line in line_list:
+            cleaned_list.append(clean_line(line) )
+      cleaned_section_text = "\n".join(cleaned_list)
+      return cleaned_section_text
 def make_chunks(sections, clause_to_heading, budget=200):
     chunks = []
    
     for sec in sections:
+        
+        sec_text = sec["text"]
+        cleaned_section_text = clean_text(sec_text)
         units = []
         if is_boilerplate(sec):
             continue            # "continue" skips to the next section in the loop
@@ -179,7 +196,7 @@ def make_chunks(sections, clause_to_heading, budget=200):
         breadcrumb_plus_prefix = breadcrumb_chains_token_length + prefix_token_length
         text_budget = max(30, budget - breadcrumb_plus_prefix)
         #lets say 7 words- 150 = 143 , so 143 word count in text field, and it must not be more than 30 words for breadcrumb
-        list_of_blocks =  blocks(sec["text"])
+        list_of_blocks =  blocks(cleaned_section_text)
         groups_of_blocks = []
         for block in list_of_blocks:
           
@@ -203,3 +220,8 @@ def make_chunks(sections, clause_to_heading, budget=200):
       # 9 chunks , around 1400 words per sec["text"]
       
     return chunks
+
+
+def hit_at_k(questions, k):
+    for question in questions:
+       top_indices =  retrieve(question, k)

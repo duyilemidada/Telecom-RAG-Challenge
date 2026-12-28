@@ -1,4 +1,9 @@
 #Predict: if split_into_chunks ran on this file's words with size=60 and overlap=10, where would the cuts fall in the snippet you pasted? Would the heading ### 11.3.3 VAL UE configuration data stay with its first sentence? - so that 60 words in a chunk , gets previous 10 words if i is not 0, - no the words before are more than 60, you mean first chunk, everything will be scattered across cunks
+import statistics
+import time
+import json
+import re
+import numpy as np
 from sentence_transformers import SentenceTransformer
 model = SentenceTransformer("all-MiniLM-L6-v2")
 import tiktoken
@@ -201,6 +206,7 @@ passage_zero = []
 
 q_one = "How is caller device  transfered between towers when dialer is in transit"
 
+
 def build_prompt(question, options, retrieved_passages):
    numbered_passge_list = []
    option_list = []
@@ -309,14 +315,28 @@ print("number of chunks", len(chunks))
 
 number_of_chunks_over_budget = 0
 chunks_over_budget = []
+word_count_list = []
+index_text_list = []
 for chunk in chunks:
     index_text = f"TS 23.434 {chunk['breadcrumb']}\n\n{chunk['text']}"
+    index_text_list.append(index_text)
+    word_count_in_index_text = len(index_text.split())
+    word_count_list.append(word_count_in_index_text)
     chunk_token_count = len(model.tokenizer.encode(index_text))
+    
     if chunk_token_count > 256:
         number_of_chunks_over_budget = number_of_chunks_over_budget + 1
         chunks_over_budget.append((chunk_token_count, chunk))
+words_under_30 = []
+for word_count in word_count_list:
+   if word_count < 30:
+      words_under_30.append(word_count) 
+print("fraction chunks under 30", len(words_under_30) / len(chunks))
+print("max words",max(word_count_list))
+print("median words",statistics.median(word_count_list))
+print("min words",min(word_count_list))
 
-top_chunk_over_budget = sorted(chunks_over_budget, key=lambda pair: pair, reverse=True)[:3] # this will now use the count to sort right 
+top_chunk_over_budget = sorted(chunks_over_budget, key=lambda pair: pair[0], reverse=True)[:3] # this will now use the count to sort right 
 
 for count , chunk in top_chunk_over_budget:
   print("token over budget chunk text",count, chunk["text"])
@@ -337,6 +357,35 @@ for question in test_style:
         print("snippet missing")
 
 #any(snippet in chunk["text"] for chunk in chunks)
+start_time = time.perf_counter()
+vector_index_texts = model.encode(index_text_list, batch_size=32, show_progress_bar=True)
+end_time = time.perf_counter()
+print("total_time",start_time - end_time)
+index_tests_length = np.linalg.norm(vector_index_texts, axis=1, keepdims=True)
+
+normalise_index_texts = vector_index_texts /index_tests_length 
+np.save("embeddings.npy", normalise_index_texts)
+with open("chunk.json", "w") as f:
+    json.dump(chunks, f)
+def retrieve(question, k):
+   question = question["question"]
+
+   vector_question = model.encode(question)
+   question_length = np.linalg.norm(vector_question)
+
+   normalise_question = vector_question / question_length
+
+   scores = (normalise_index_texts @ normalise_question)
+
+   top_indices = np.argsort(scores)[::-1][:k]
+
+   return top_indices
+
+
+for question in test_style:
+    print(retrieve(question, 3))
+    print(retrieve(question, 2))
+    print(retrieve(question, 1))
 
 
 
