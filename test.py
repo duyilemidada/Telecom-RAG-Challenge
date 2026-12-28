@@ -24,4 +24,11 @@ def fake(n):                         # a string with exactly n words
 
 units = [fake(40), fake(70), fake(30), fake(90), fake(20)]
 chunks = pack_texts(units, 100)
-print([len(c.split()) for c in chunks])   # should print [40, 100, 90, 20]
+#print([len(c.split()) for c in chunks])   # should print [40, 100, 90, 20]
+
+text = """i love babe , and everyone
+including you """
+
+text_list = text.splitlines()
+
+print(text_list)
