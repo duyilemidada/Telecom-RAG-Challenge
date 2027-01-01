@@ -407,7 +407,67 @@ def make_query(item):
       return item["question"]
 
 
-def hit_at_k(questions, k):
+def bm25_score(question_list, passage_list):
+  
+  doc_len = len(passage_list)
+  total_score = 0
+  for t in question_list:
+     doc_freq = df.get(t, 0) 
+     # 
+     if doc_freq == 0:
+        continue
+
+     tf = passage_list.count(t)
+
+     idf = math.log(1 + (N - doc_freq + 0.5) / (doc_freq + 0.5))
+     
+     word_score = idf * tf * (1.5 + 1) / (tf + 1.5 * (1 - 0.75 + 0.75 * doc_len / average)) 
+     total_score = total_score + word_score
+  return total_score
+
+# so for list in docs , it get first word in question_list  checks how many times its in chunks set that as doc_freq if its zero move to next word , get how many times "the" is in passage_list aka doc set to tf, use both in the formula, we get how much that word score and add to total score, so if the word in question appears many times in the chunks in general and the chunk in particular it will increase the score?, on the high level im still a little confused by all this - oh so if the word in question is many  in passage it increase the score but many across chunks reduce score 
+
+def bm25_retrieve(query, k):
+   tokenized_question = tokenize(query)
+   scores = []
+   top_indices = []
+   for index,  passage_list in enumerate(passage_tokenized_list) :
+       question_score = bm25_score(tokenized_question, passage_list ) # so we are trying to see how question score against every chunk, we are trying to see which chunk it score hightest against
+       scores.append((question_score, index))
+   sorted_scores =  sorted(scores, reverse=True)[:k]
+   for _, index in sorted_scores:
+      top_indices.append(index)
+   return top_indices
+def rrf(rankings):
+   ids_score = {}
+   ids_list = []
+   chunk_rank_list = []
+   for rank_list in rankings:
+      for index, chunk_id in enumerate(rank_list, start=1): # index now starts at 1
+        score =  1 / (60 + index)
+        #ids_score[chunk_id]
+        ids_score[chunk_id] =  ids_score.get(chunk_id, 0)  + score 
+        # so create the id in id_score , get the value of chunk_id , use zero if its empty and update with the score
+   for chunk_id , score in ids_score.items():
+      chunk_rank_list.append((score, chunk_id))
+
+   sorted_chunk_list = sorted(chunk_rank_list, reverse=True)
+   for _, sorted_chunk_id in sorted_chunk_list:
+      ids_list.append(sorted_chunk_id)
+   return ids_list
+
+def fused_retrieve(query, k):
+   rankings = []
+   pool_k = max(k, 20) # so we are passing 20 to pool_k if 20 is greater than k and it must not pass 20
+   bm25_score_indices =  bm25_retrieve(query, pool_k)
+   embedded_score_indices = retrieve(query, pool_k)
+   rankings.append(bm25_score_indices)
+   rankings.append(embedded_score_indices)
+   top_indices = rrf(rankings)
+   return top_indices[:k]
+
+
+def hit_at_k(questions, k, search_fn):
     
     hit = 0
     miss = 0
@@ -415,7 +475,8 @@ def hit_at_k(questions, k):
     top_chunk_texts = []
     for question in questions:
        result = make_query(question)
-       top_indices =  retrieve(result, k)
+       top_indices =  search_fn(result, k)
+       
        found = False
        for index in top_indices:
           chunk_text = chunks[index]["text"] 
@@ -449,6 +510,19 @@ def hit_at_k(questions, k):
         "top_k_text_list": top_chunk_texts
     }
 
+k_list = [1, 3, 5, 10]
+for k in k_list:
+    result_miniLLM = hit_at_k(test_style, k, retrieve)
+    print(f"miniLLM k={k}:", result_miniLLM["fraction_of_hits"])
+
+for k in k_list:
+    result_bm25 = hit_at_k(test_style, k, bm25_retrieve)
+    print(f"bm25 k={k}:", result_bm25["fraction_of_hits"])
+ 
+for k in k_list:
+    result_fused = hit_at_k(test_style, k, fused_retrieve)
+    print(f"fused k={k}:", result_fused["fraction_of_hits"])
+    
 
 
 result_k_1 = hit_at_k(test_style, 1)
@@ -511,25 +585,10 @@ N = len(passage_tokenized_list)
 average = ( sum(len(doc) for doc in passage_tokenized_list) / N)
 idf = {}
 
-def bm25_score(question_list, passage_list):
-  
-  doc_len = len(passage_list)
-  total_score = 0
-  for t in question_list:
-     doc_freq = df.get(t, 0) 
-     # 
-     if doc_freq == 0:
-        continue
 
-     tf = passage_list.count(t)
 
-     idf = math.log(1 + (N - doc_freq + 0.5) / (doc_freq + 0.5))
-     
-     word_score = idf * tf * (1.5 + 1) / (tf + 1.5 * (1 - 0.75 + 0.75 * doc_len / average)) 
-     total_score = total_score + word_score
-  return total_score
 
-# so for list in docs , it get first word in question_list  checks how many times its in chunks set that as doc_freq if its zero move to next word , get how many times "the" is in passage_list aka doc set to tf, use both in the formula, we get how much that word score and add to total score, so if the word in question appears many times in the chunks in general and the chunk in particular it will increase the score?, on the high level im still a little confused by all this - oh so if the word in question is many  in passage it increase the score but many across chunks reduce score 
+
 docs = [
     ["the","lm-uu","reference","point","connects","client","and","server"],
     ["the","reference","point","connects","server","and","gateway"],
@@ -541,23 +600,7 @@ for doc in docs:
       tokenised_q = tokenize(item["question"])
       print(bm25_score(tokenised_q, doc))
 
-def rrf(rankings):
-   ids_score = {}
-   ids_list = []
-   chunk_rank_list = []
-   for rank_list in rankings:
-      for index, chunk_id in enumerate(rank_list, start=1): # index now starts at 1
-        score =  1 / (60 + index)
-        #ids_score[chunk_id]
-        ids_score[chunk_id] =  ids_score.get(chunk_id, 0)  + score 
-        # so create the id in id_score , get the value of chunk_id , use zero if its empty and update with the score
-   for chunk_id , score in ids_score.items():
-      chunk_rank_list.append((score, chunk_id))
 
-   sorted_chunk_list = sorted(chunk_rank_list, reverse=True)
-   for _, sorted_chunk_id in sorted_chunk_list:
-      ids_list.append(sorted_chunk_id)
-   return ids_list
 
 rankings = [
    [3, 1, 2], [1, 0, 3]
