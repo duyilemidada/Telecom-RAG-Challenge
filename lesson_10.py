@@ -1,9 +1,11 @@
 #Predict: if split_into_chunks ran on this file's words with size=60 and overlap=10, where would the cuts fall in the snippet you pasted? Would the heading ### 11.3.3 VAL UE configuration data stay with its first sentence? - so that 60 words in a chunk , gets previous 10 words if i is not 0, - no the words before are more than 60, you mean first chunk, everything will be scattered across cunks
 import statistics
 import time
+import string
 import json
 import re
 import numpy as np
+import math
 from sentence_transformers import SentenceTransformer
 model = SentenceTransformer("all-MiniLM-L6-v2")
 import tiktoken
@@ -310,7 +312,7 @@ for question in test_style:
       print(repr(sec_text[:150]))
 
 chunks = make_chunks(sections, clause_to_heading)
-print("number of chunks", len(chunks))
+#print("number of chunks", len(chunks))
 # 1500 chunks , none over budget
 
 number_of_chunks_over_budget = 0
@@ -331,16 +333,16 @@ words_under_30 = []
 for word_count in word_count_list:
    if word_count < 30:
       words_under_30.append(word_count) 
-print("fraction chunks under 30", len(words_under_30) / len(chunks))
-print("max words",max(word_count_list))
-print("median words",statistics.median(word_count_list))
-print("min words",min(word_count_list))
+#print("fraction chunks under 30", len(words_under_30) / len(chunks))
+#print("max words",max(word_count_list))
+#print("median words",statistics.median(word_count_list))
+#print("min words",min(word_count_list))
 
 top_chunk_over_budget = sorted(chunks_over_budget, key=lambda pair: pair[0], reverse=True)[:3] # this will now use the count to sort right 
 
 for count , chunk in top_chunk_over_budget:
   print("token over budget chunk text",count, chunk["text"])
-print(number_of_chunks_over_budget)
+#print(number_of_chunks_over_budget)
 
 def check_if_present(snippet, chunks ) :
    for chunk in chunks:
@@ -360,16 +362,18 @@ for question in test_style:
 start_time = time.perf_counter()
 vector_index_texts = model.encode(index_text_list, batch_size=32, show_progress_bar=True)
 end_time = time.perf_counter()
-print("total_time",start_time - end_time)
+#print("total_time", end_time - start_time)
 index_tests_length = np.linalg.norm(vector_index_texts, axis=1, keepdims=True)
 
-normalise_index_texts = vector_index_texts /index_tests_length 
+normalise_index_texts = vector_index_texts /index_tests_length
+
+assert len(chunks) == normalise_index_texts.shape[0], "chunks and embeddings out of sync"
+
 np.save("embeddings.npy", normalise_index_texts)
 with open("chunk.json", "w") as f:
     json.dump(chunks, f)
 def retrieve(question, k):
-   question = question["question"]
-
+   
    vector_question = model.encode(question)
    question_length = np.linalg.norm(vector_question)
 
@@ -383,9 +387,180 @@ def retrieve(question, k):
 
 
 for question in test_style:
-    print(retrieve(question, 3))
-    print(retrieve(question, 2))
-    print(retrieve(question, 1))
+    result = retrieve(question["question"], 10)
+    print(result[:3])
+    print(result)
+    print(result[:5])
+
+def make_query(item):
+  options_dict = item["options"]
+  options_text_list = []
+  if options_dict :
+        for key, value in options_dict.items():
+            options_text_list.append(value)
+
+        option_texts = " ".join(options_text_list)
+        question_plus_options =  f"{item['question']} {option_texts}" 
+        return question_plus_options
+
+  else :
+      return item["question"]
+
+
+def hit_at_k(questions, k):
+    
+    hit = 0
+    miss = 0
+    missed_questions = []
+    top_chunk_texts = []
+    for question in questions:
+       result = make_query(question)
+       top_indices =  retrieve(result, k)
+       found = False
+       for index in top_indices:
+          chunk_text = chunks[index]["text"] 
+          cleaned_chunk_text = " ".join(chunk_text.split())
+          top_chunk_texts.append(cleaned_chunk_text)
+          snippet = " ".join(question["snippet"].split())
+   
+          if snippet in cleaned_chunk_text:
+              found = True
+              break # so loop first index if snippet present found is true , break exist the loop , does the next loop start from first index and its never reaching the rest  ?
+       if found :
+           hit = hit + 1
+       else :
+           missed_top_3_texts = []
+           miss = miss + 1
+           top_three_indices = top_indices[:3]
+           for index in top_three_indices :
+              top_3_text =  chunks[index]["text"]
+              missed_top_3_texts.append(top_3_text)
+
+           missed_questions.append((question, missed_top_3_texts))
+           # top indices is top index texts that score highest against the question, we go inside index text to get the chunk text
+        
+
+    fraction_of_hits =   hit / len(questions)
+
+    return {
+        "fraction_of_hits": fraction_of_hits,
+        "miss": miss,
+        "missed_questions": missed_questions,
+        "top_k_text_list": top_chunk_texts
+    }
 
 
 
+result_k_1 = hit_at_k(test_style, 1)
+#print("fraction of hits for k 1",result_k_1["fraction_of_hits"])
+
+result_k_3 = hit_at_k(test_style, 3)
+#print("fraction of hits for k 3",result_k_3["fraction_of_hits"])
+
+result_k_10 = hit_at_k(test_style, 10)
+#print("fraction of hits for k 10",result_k_10["fraction_of_hits"])
+
+result= hit_at_k(test_style, 5)
+if result["missed_questions"]:
+    missed_questions = result["missed_questions"]
+    for question, top_3_texts in missed_questions:
+        print("question", question["question"])
+        print("snippet", question["snippet"])
+        for top_text in top_3_texts:
+           print(top_text[:100])
+
+
+
+
+
+
+def clean_sentence (text: str):
+  to_remove = string.punctuation.replace("-", "")
+  clean_text = text.translate(str.maketrans("", "", to_remove))
+
+  words = clean_text.split()# turn the text into list with each words
+  return words
+
+
+
+def tokenize(text: str):
+  words_list  = []
+  words = clean_sentence(text.lower())
+
+  for word in words :
+     words_list.append(word)# add to the set , the tokenize function is now reusesable
+
+  return words_list
+
+passage_tokenized_list = []
+for passage in index_text_list:
+   passage_list = tokenize(passage)
+   passage_tokenized_list.append(passage_list)
+
+  
+df = {}
+for doc in passage_tokenized_list: # so doc is a chunk broken into words list,so thats a list of words inside another list 
+   
+   doc_set = set()
+   for word in doc:
+      doc_set.add(word) # so adds words to the set once , duplicates get discarded, as long as the logic is correct i prefer to keep it this way makes it easier to read for me 
+   for word in doc_set:
+      df[word] = df.get(word, 0) + 1 
+
+N = len(passage_tokenized_list)
+average = ( sum(len(doc) for doc in passage_tokenized_list) / N)
+idf = {}
+
+def bm25_score(question_list, passage_list):
+  
+  doc_len = len(passage_list)
+  total_score = 0
+  for t in question_list:
+     doc_freq = df.get(t, 0) 
+     # 
+     if doc_freq == 0:
+        continue
+
+     tf = passage_list.count(t)
+
+     idf = math.log(1 + (N - doc_freq + 0.5) / (doc_freq + 0.5))
+     
+     word_score = idf * tf * (1.5 + 1) / (tf + 1.5 * (1 - 0.75 + 0.75 * doc_len / average)) 
+     total_score = total_score + word_score
+  return total_score
+
+# so for list in docs , it get first word in question_list  checks how many times its in chunks set that as doc_freq if its zero move to next word , get how many times "the" is in passage_list aka doc set to tf, use both in the formula, we get how much that word score and add to total score, so if the word in question appears many times in the chunks in general and the chunk in particular it will increase the score?, on the high level im still a little confused by all this - oh so if the word in question is many  in passage it increase the score but many across chunks reduce score 
+docs = [
+    ["the","lm-uu","reference","point","connects","client","and","server"],
+    ["the","reference","point","connects","server","and","gateway"],
+    ["the","the","the","the","the","gateway"],
+]
+
+for doc in docs:
+   for item in test_style: 
+      tokenised_q = tokenize(item["question"])
+      print(bm25_score(tokenised_q, doc))
+
+def rrf(rankings):
+   ids_score = {}
+   ids_list = []
+   chunk_rank_list = []
+   for rank_list in rankings:
+      for index, chunk_id in enumerate(rank_list, start=1): # index now starts at 1
+        score =  1 / (60 + index)
+        #ids_score[chunk_id]
+        ids_score[chunk_id] =  ids_score.get(chunk_id, 0)  + score 
+        # so create the id in id_score , get the value of chunk_id , use zero if its empty and update with the score
+   for chunk_id , score in ids_score.items():
+      chunk_rank_list.append((score, chunk_id))
+
+   sorted_chunk_list = sorted(chunk_rank_list, reverse=True)
+   for _, sorted_chunk_id in sorted_chunk_list:
+      ids_list.append(sorted_chunk_id)
+   return ids_list
+
+rankings = [
+   [3, 1, 2], [1, 0, 3]
+]
+
+top_ids = rrf(rankings)

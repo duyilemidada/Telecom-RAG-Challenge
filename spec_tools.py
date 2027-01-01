@@ -1,7 +1,6 @@
 from sentence_transformers import SentenceTransformer
 model = SentenceTransformer("all-MiniLM-L6-v2")
 import re
-from lesson_10 import  retrieve
 def split_by_headings(text: str):
     lines = text.splitlines() # is every item in the list is a line in the full text
 
@@ -222,6 +221,3 @@ def make_chunks(sections, clause_to_heading, budget=200):
     return chunks
 
 
-def hit_at_k(questions, k):
-    for question in questions:
-       top_indices =  retrieve(question, k)
